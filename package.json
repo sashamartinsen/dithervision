@@ -1,0 +1,45 @@
+{
+  "name": "dither-cam",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "packageManager": "npm@11.13.0",
+  "scripts": {
+    "dev": "vite --host 0.0.0.0",
+    "build": "vite build",
+    "preview": "vite preview --host 0.0.0.0",
+    "check": "svelte-check --tsconfig ./tsconfig.json",
+    "lint": "eslint --quiet \"{src,tests}/**/*.{ts,svelte}\" vite.config.ts vitest.browser.config.ts",
+    "lint:fix": "eslint \"{src,tests}/**/*.{ts,svelte}\" vite.config.ts vitest.browser.config.ts --fix",
+    "format": "prettier --write \"src/**/*.{ts,svelte,css}\" \"tests/**/*.ts\" \"*.{ts,js,json,md}\"",
+    "test": "vitest run",
+    "test:cov": "vitest run --coverage",
+    "test:browser": "vitest run --config vitest.browser.config.ts"
+  },
+  "dependencies": {
+    "@sveltejs/vite-plugin-svelte": "latest",
+    "svelte": "latest",
+    "vite": "latest"
+  },
+  "devDependencies": {
+    "@eslint/js": "latest",
+    "@vitest/browser-playwright": "latest",
+    "@vitest/coverage-v8": "latest",
+    "eslint": "latest",
+    "eslint-config-prettier": "latest",
+    "eslint-plugin-prettier": "latest",
+    "eslint-plugin-svelte": "latest",
+    "globals": "latest",
+    "playwright": "latest",
+    "prettier": "latest",
+    "prettier-plugin-svelte": "latest",
+    "svelte-check": "latest",
+    "typescript": "latest",
+    "typescript-eslint": "latest",
+    "vitest": "latest",
+    "vitest-browser-svelte": "latest"
+  },
+  "engines": {
+    "node": ">=24 <26"
+  }
+}

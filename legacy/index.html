@@ -1,0 +1,1445 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#050505" />
+  <title>Realtime Dither Camera</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg: #050505;
+      --fg: #f2f2f2;
+      --muted: #8b8b8b;
+      --line: #2a2a2a;
+      --panel: rgba(5, 5, 5, 0.68);
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: var(--bg);
+      color: var(--fg);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+
+    body {
+      display: grid;
+      grid-template-rows: 1fr auto;
+    }
+
+    #stage {
+      position: relative;
+      width: 100vw;
+      height: 100dvh;
+      overflow: hidden;
+      background:
+        radial-gradient(circle at 50% 50%, rgba(255,255,255,.04), transparent 42%),
+        #050505;
+    }
+
+    canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      image-rendering: pixelated;
+    }
+
+    #overlay {
+      pointer-events: none;
+      image-rendering: auto;
+      mix-blend-mode: normal;
+    }
+
+
+    video {
+      display: none;
+    }
+
+    .hud {
+      position: fixed;
+      left: max(12px, env(safe-area-inset-left));
+      right: max(12px, env(safe-area-inset-right));
+      bottom: max(12px, env(safe-area-inset-bottom));
+      z-index: 5;
+      padding: 8px;
+      border: 1px solid var(--line);
+      background: var(--panel);
+      backdrop-filter: blur(14px);
+      border-radius: 14px;
+      box-shadow: 0 12px 60px rgba(0,0,0,.25);
+      transition: transform .22s ease, opacity .22s ease, width .22s ease;
+    }
+
+    .hud.collapsed {
+      left: auto;
+      right: max(12px, env(safe-area-inset-right));
+      bottom: max(12px, env(safe-area-inset-bottom));
+      width: 54px;
+      height: 54px;
+      padding: 0;
+      overflow: hidden;
+      border-radius: 999px;
+      opacity: .92;
+    }
+
+    .hud.collapsed .topbar,
+    .hud.collapsed .grid {
+      display: none;
+    }
+
+    .hud-toggle {
+      display: none;
+      width: 100%;
+      height: 100%;
+      min-height: 0;
+      border: 0;
+      border-radius: 999px;
+      padding: 0;
+      background: rgba(8, 8, 8, .92);
+      color: var(--fg);
+      font-size: 19px;
+      line-height: 1;
+      letter-spacing: 0;
+    }
+
+    .hud.collapsed .hud-toggle {
+      display: block;
+    }
+
+    .collapse-button {
+      width: 40px;
+      min-height: 30px;
+      padding: 0;
+      border-radius: 8px;
+      flex: 0 0 auto;
+    }
+
+    .actions {
+      display: grid;
+      grid-template-columns: 1fr 40px;
+      gap: 6px;
+      align-items: center;
+    }
+
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 6px;
+    }
+
+    .title {
+      font-size: 12px;
+      letter-spacing: .14em;
+      text-transform: uppercase;
+      color: var(--fg);
+      white-space: nowrap;
+      text-shadow: 0 0 5px rgba(0,0,0,0.95), 1px 1px 0 rgba(0,0,0,0.95);
+    }
+
+    .status {
+      font-size: 11px;
+      color: #e6e6e6;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      text-align: right;
+      text-shadow: 0 0 5px rgba(0,0,0,0.95), 1px 1px 0 rgba(0,0,0,0.95);
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 5px 6px;
+    }
+
+    .row {
+      display: grid;
+      grid-template-columns: minmax(64px, .7fr) minmax(0, 1fr);
+      align-items: center;
+      gap: 5px;
+      font-size: 9px;
+      color: var(--fg);
+      text-transform: uppercase;
+      letter-spacing: .06em;
+      min-height: 30px;
+    }
+
+    .row.wide {
+      grid-template-columns: minmax(80px, .5fr) minmax(0, 1fr);
+    }
+
+    .row label {
+      width: fit-content;
+      max-width: 100%;
+      padding: 1px 5px;
+      border-radius: 4px;
+      background: rgba(0, 0, 0, 0.62);
+      color: #f4f4f4;
+      text-shadow:
+        -1px -1px 0 rgba(0,0,0,0.95),
+         1px -1px 0 rgba(0,0,0,0.95),
+        -1px  1px 0 rgba(0,0,0,0.95),
+         1px  1px 0 rgba(0,0,0,0.95),
+         0 0 5px rgba(0,0,0,0.9);
+    }
+
+    select, input, button {
+      width: 100%;
+      min-height: 30px;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background: rgba(0, 0, 0, 0.86);
+      color: #f4f4f4;
+      font: inherit;
+      font-size: 11px;
+      padding: 5px 8px;
+      outline: none;
+    }
+
+    input[type="range"] {
+      padding: 0;
+      accent-color: #f2f2f2;
+      min-height: 26px;
+    }
+
+    input[type="color"] {
+      padding: 3px;
+      min-height: 30px;
+    }
+
+    .color-pair-controls {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 4px;
+    }
+
+    button {
+      cursor: pointer;
+      text-transform: uppercase;
+      letter-spacing: .08em;
+    }
+
+    .wide {
+      grid-column: 1 / -1;
+    }
+
+    .ghost {
+      opacity: .72;
+    }
+
+    @media (min-width: 700px) {
+      .hud {
+        width: 520px;
+        left: 16px;
+        right: auto;
+      }
+    }
+  
+    .color-inline {
+      display: flex;
+      gap: 6px;
+      align-items: center;
+    }
+    .color-inline input[type="color"] {
+      flex: 1;
+      min-height: 30px;
+    }
+</style>
+
+</head>
+<body>
+  <div id="stage">
+    <video id="video" autoplay playsinline muted></video>
+    <canvas id="canvas"></canvas>
+    <canvas id="overlay"></canvas>
+
+    <div class="hud">
+      <button id="hudToggle" class="hud-toggle" aria-label="Open menu">☰</button>
+
+      <div class="topbar">
+        <div class="title">DITHER CAM</div>
+        <div id="status" class="status">camera offline</div>
+      </div>
+
+      <div class="row">
+          <label>Colors</label>
+          <div class="color-inline">
+            <input id="darkColor" type="color" value="#000000" />
+            <input id="lightColor" type="color" value="#ffffff" />
+          </div>
+        </div>
+
+      
+
+      
+
+      <div class="row wide">
+          <label for="hueShift">Master Hue Shift</label>
+          <input id="hueShift" type="range" min="0" max="360" step="1" value="0" />
+        </div>
+
+      <div class="grid">
+        <div class="row">
+          <label for="mode">Mode</label>
+          <select id="mode">
+            <option value="floyd">Floyd–Steinberg</option>
+            <option value="bayer2">Bayer 2×2</option>
+            <option value="bayer4" selected>Bayer 4×4</option>
+            <option value="threshold">Hard Threshold</option>
+          </select>
+        </div>
+
+        <div class="row">
+          <label for="camera">Camera</label>
+          <select id="camera">
+            <option value="environment" selected>Back</option>
+            <option value="user">Front</option>
+          </select>
+        </div>
+
+        <div class="row">
+          <label for="scale">Pixel size</label>
+          <input id="scale" type="range" min="1" max="8" step="1" value="3" />
+        </div>
+
+        <div class="row">
+          <label for="contrast">Contrast</label>
+          <input id="contrast" type="range" min="0.5" max="2.5" step="0.05" value="1.25" />
+        </div>
+
+        <div class="row">
+          <label for="brightness">Brightness</label>
+          <input id="brightness" type="range" min="-80" max="80" step="1" value="0" />
+        </div>
+
+        
+
+        
+
+
+        <div class="row">
+          <label for="objects">Object detection</label>
+          <select id="objects">
+            <option value="0" selected>Off</option>
+            <option value="1">Red Boxes</option>
+            <option value="2">Full HUD</option>
+          </select>
+        </div>
+
+        <div class="row">
+          <label for="objectDensity">Object density</label>
+          <input id="objectDensity" type="range" min="0" max="200" step="2" value="100" />
+        </div>
+
+
+        <div class="row">
+          <label for="telemetry">Telemetry</label>
+          <select id="telemetry">
+            <option value="0">Off</option>
+            <option value="1" selected>Some</option>
+            <option value="2">Heavy</option>
+          </select>
+        </div>
+
+        <div class="row">
+          <label for="noise">Data cadence</label>
+          <select id="noise">
+            <option value="0">Slow</option>
+            <option value="1" selected>Normal</option>
+            <option value="2">Fast</option>
+          </select>
+        </div>
+
+
+        <div class="row">
+          <label for="links">Frame links</label>
+          <select id="links">
+            <option value="0" selected>Off</option>
+            <option value="1">Sparse</option>
+            <option value="2">Network</option>
+            <option value="3">Rulers + Bars</option>
+          </select>
+        </div>
+
+        <div class="row">
+          <label for="linkTone">Link tone</label>
+          <select id="linkTone">
+            <option value="red" selected>Red</option>
+            <option value="cyan">Cyan</option>
+            <option value="acid">Acid</option>
+          </select>
+        </div>
+
+        <div class="row">
+          <label for="canvasFont">Canvas font</label>
+          <select id="canvasFont">
+            <option value="mono">System Mono</option>
+            <option value="pixelify" selected>Pixelify Sans</option>
+            <option value="chunky">Chunky Mono</option>
+          </select>
+        </div>
+
+        
+
+        <div class="row">
+          <label for="routeStyle">Route style</label>
+          <select id="routeStyle">
+            <option value="diagonal">Diagonal</option>
+            <option value="manhattan" selected>Manhattan</option>
+            <option value="hybrid">Hybrid</option>
+          </select>
+        </div>
+
+        <div class="row">
+          <label for="cyberFX">Cyber FX</label>
+          <select id="cyberFX">
+            <option value="0">Off</option>
+            <option value="1" selected>Controlled</option>
+            <option value="2">Overload</option>
+          </select>
+        </div>
+
+
+        <div class="actions wide">
+          <button id="start">Start camera</button>
+          <button id="collapseHud" class="collapse-button" aria-label="Collapse menu">–</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const video = document.getElementById("video");
+    const canvas = document.getElementById("canvas");
+    const ctx = canvas.getContext("2d", { alpha: false, willReadFrequently: true });
+
+    const overlay = document.getElementById("overlay");
+    const octx = overlay.getContext("2d", { alpha: true, willReadFrequently: true });
+
+
+    const buffer = document.createElement("canvas");
+    const bctx = buffer.getContext("2d", { alpha: false, willReadFrequently: true });
+
+    const modeEl = document.getElementById("mode");
+    const cameraEl = document.getElementById("camera");
+    const scaleEl = document.getElementById("scale");
+    const contrastEl = document.getElementById("contrast");
+    const brightnessEl = document.getElementById("brightness");
+    const darkColorEl = document.getElementById("darkColor");
+    const lightColorEl = document.getElementById("lightColor");
+    const startBtn = document.getElementById("start");
+    const statusEl = document.getElementById("status");
+    const objectsEl = document.getElementById("objects");
+    const objectDensityEl = document.getElementById("objectDensity");
+    const telemetryEl = document.getElementById("telemetry");
+    const noiseEl = document.getElementById("noise");
+    const hudEl = document.querySelector(".hud");
+    const hudToggleBtn = document.getElementById("hudToggle");
+    const collapseHudBtn = document.getElementById("collapseHud");
+    const linksEl = document.getElementById("links");
+    const linkToneEl = document.getElementById("linkTone");
+    const hueShiftEl = document.getElementById("hueShift");
+    const canvasFontEl = document.getElementById("canvasFont");
+    const routeStyleEl = document.getElementById("routeStyle");
+    const cyberFXEl = document.getElementById("cyberFX");
+
+    let stream = null;
+    let running = false;
+    let frameTick = 0;
+    let telemetryCache = [];
+    let linkBursts = [];
+    let linkBurstTick = 0;
+    let heatZones = [];
+    let overloadUntil = 0;
+    let overloadTick = 0;
+
+    const bayer2 = [
+      [0, 2],
+      [3, 1]
+    ];
+
+    const bayer4 = [
+      [0,  8,  2, 10],
+      [12, 4, 14,  6],
+      [3, 11,  1,  9],
+      [15, 7, 13,  5]
+    ];
+
+    function hexToRgb(hex) {
+      const clean = (hex || "#000000").replace("#", "");
+      return [
+        parseInt(clean.slice(0, 2), 16),
+        parseInt(clean.slice(2, 4), 16),
+        parseInt(clean.slice(4, 6), 16)
+      ];
+    }
+
+    function getPalette() {
+      return [
+        hexToRgb(darkColorEl.value || "#000000"),
+        hexToRgb(lightColorEl.value || "#ffffff")
+      ];
+    }
+
+    function setPixel(data, i, bit, palette) {
+      const c = palette[bit ? 1 : 0];
+      data[i] = c[0];
+      data[i + 1] = c[1];
+      data[i + 2] = c[2];
+      data[i + 3] = 255;
+    }
+
+    function resize() {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = Math.floor(window.innerWidth * dpr);
+      canvas.height = Math.floor(window.innerHeight * dpr);
+      overlay.width = canvas.width;
+      overlay.height = canvas.height;
+    }
+
+    function clamp(v) {
+      return v < 0 ? 0 : v > 255 ? 255 : v;
+    }
+
+    function hueToRgb(p, q, t) {
+      if (t < 0) t += 1;
+      if (t > 1) t -= 1;
+      if (t < 1 / 6) return p + (q - p) * 6 * t;
+      if (t < 1 / 2) return q;
+      if (t < 2 / 3) return p + (q - p) * (2 / 3 - t) * 6;
+      return p;
+    }
+
+    function rgbToHsl(r, g, b) {
+      r /= 255; g /= 255; b /= 255;
+      const max = Math.max(r, g, b);
+      const min = Math.min(r, g, b);
+      let h = 0, s = 0;
+      const l = (max + min) / 2;
+
+      if (max !== min) {
+        const d = max - min;
+        s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+        switch (max) {
+          case r: h = (g - b) / d + (g < b ? 6 : 0); break;
+          case g: h = (b - r) / d + 2; break;
+          case b: h = (r - g) / d + 4; break;
+        }
+        h /= 6;
+      }
+
+      return [h, s, l];
+    }
+
+    function hslToRgb(h, s, l) {
+      let r, g, b;
+      if (s === 0) {
+        r = g = b = l;
+      } else {
+        const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+        const p = 2 * l - q;
+        r = hueToRgb(p, q, h + 1 / 3);
+        g = hueToRgb(p, q, h);
+        b = hueToRgb(p, q, h - 1 / 3);
+      }
+      return [r * 255, g * 255, b * 255];
+    }
+
+    function applyHueShift(data, degrees) {
+      if (!degrees) return;
+      const shift = degrees / 360;
+
+      for (let i = 0; i < data.length; i += 4) {
+        // Keep transparent overlay pixels transparent.
+        if (data[i + 3] === 0) continue;
+
+        const [h, s, l] = rgbToHsl(data[i], data[i + 1], data[i + 2]);
+        const [r, g, b] = hslToRgb((h + shift) % 1, s, l);
+        data[i] = r;
+        data[i + 1] = g;
+        data[i + 2] = b;
+      }
+    }
+
+    function updateHueFilter() {
+      const hue = Number(hueShiftEl.value) || 0;
+      const filter = hue ? `hue-rotate(${hue}deg)` : "none";
+
+      // GPU/compositor path: much cheaper than getImageData/putImageData every frame.
+      canvas.style.filter = filter;
+      overlay.style.filter = filter;
+    }
+
+    function luminance(r, g, b, contrast, brightness) {
+      let y = 0.299 * r + 0.587 * g + 0.114 * b;
+      y = (y - 128) * contrast + 128 + brightness;
+      return clamp(y);
+    }
+
+    function applyBayer(data, w, h, matrix, size, contrast, brightness, palette) {
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+          const i = (y * w + x) * 4;
+          const lum = luminance(data[i], data[i + 1], data[i + 2], contrast, brightness);
+          const threshold = ((matrix[y % size][x % size] + 0.5) / (size * size)) * 255;
+          const bit = lum > threshold ? 1 : 0;
+          setPixel(data, i, bit, palette);
+        }
+      }
+    }
+
+    function applyThreshold(data, w, h, contrast, brightness, palette) {
+      for (let i = 0; i < data.length; i += 4) {
+        const lum = luminance(data[i], data[i + 1], data[i + 2], contrast, brightness);
+        const bit = lum > 128 ? 1 : 0;
+        setPixel(data, i, bit, palette);
+      }
+    }
+
+    function applyFloyd(data, w, h, contrast, brightness, palette) {
+      const gray = new Float32Array(w * h);
+
+      for (let i = 0, p = 0; i < data.length; i += 4, p++) {
+        gray[p] = luminance(data[i], data[i + 1], data[i + 2], contrast, brightness);
+      }
+
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+          const p = y * w + x;
+          const oldVal = gray[p];
+          const newVal = oldVal < 128 ? 0 : 255;
+          const err = oldVal - newVal;
+          gray[p] = newVal;
+
+          if (x + 1 < w) gray[p + 1] += err * 7 / 16;
+          if (y + 1 < h) {
+            if (x > 0) gray[p + w - 1] += err * 3 / 16;
+            gray[p + w] += err * 5 / 16;
+            if (x + 1 < w) gray[p + w + 1] += err * 1 / 16;
+          }
+        }
+      }
+
+      for (let i = 0, p = 0; i < data.length; i += 4, p++) {
+        const bit = gray[p] < 128 ? 0 : 1;
+        setPixel(data, i, bit, palette);
+      }
+    }
+
+    function makeEdgeMap(srcData, w, h) {
+      const gray = new Uint8ClampedArray(w * h);
+      const edge = new Uint8ClampedArray(w * h);
+
+      for (let i = 0, p = 0; i < srcData.length; i += 4, p++) {
+        gray[p] = 0.299 * srcData[i] + 0.587 * srcData[i + 1] + 0.114 * srcData[i + 2];
+      }
+
+      for (let y = 1; y < h - 1; y++) {
+        for (let x = 1; x < w - 1; x++) {
+          const p = y * w + x;
+
+          const gx =
+            -gray[p - w - 1] - 2 * gray[p - 1] - gray[p + w - 1] +
+             gray[p - w + 1] + 2 * gray[p + 1] + gray[p + w + 1];
+
+          const gy =
+            -gray[p - w - 1] - 2 * gray[p - w] - gray[p - w + 1] +
+             gray[p + w - 1] + 2 * gray[p + w] + gray[p + w + 1];
+
+          const mag = Math.sqrt(gx * gx + gy * gy);
+          edge[p] = mag > 82 ? 255 : 0;
+        }
+      }
+
+      return edge;
+    }
+
+    function makeDetectionMap(srcData, w, h, mode, contrast, brightness) {
+      if (mode === "edges") return makeEdgeMap(srcData, w, h);
+
+      const map = new Uint8ClampedArray(w * h);
+      const gray = new Uint8ClampedArray(w * h);
+
+      for (let i = 0, p = 0; i < srcData.length; i += 4, p++) {
+        gray[p] = luminance(srcData[i], srcData[i + 1], srcData[i + 2], contrast, brightness);
+      }
+
+      if (mode === "bright") {
+        for (let p = 0; p < gray.length; p++) {
+          if (gray[p] > 168) map[p] = 255;
+        }
+        return map;
+      }
+
+      if (mode === "dark") {
+        for (let p = 0; p < gray.length; p++) {
+          if (gray[p] < 82) map[p] = 255;
+        }
+        return map;
+      }
+
+      // High contrast: local luminance difference against neighbours.
+      for (let y = 1; y < h - 1; y++) {
+        for (let x = 1; x < w - 1; x++) {
+          const p = y * w + x;
+          const center = gray[p];
+          const avg = (
+            gray[p - 1] + gray[p + 1] +
+            gray[p - w] + gray[p + w] +
+            gray[p - w - 1] + gray[p - w + 1] +
+            gray[p + w - 1] + gray[p + w + 1]
+          ) / 8;
+
+          if (Math.abs(center - avg) > 34) map[p] = 255;
+        }
+      }
+
+      return map;
+    }
+
+    function findEdgeBoxes(edge, w, h, pixelSize = 3, mode = "edges") {
+      const cell = Math.max(5, Math.round(4 + pixelSize * 2));
+      const cols = Math.floor(w / cell);
+      const rows = Math.floor(h / cell);
+      const active = new Uint8Array(cols * rows);
+      const visited = new Uint8Array(cols * rows);
+      const boxes = [];
+
+      for (let cy = 0; cy < rows; cy++) {
+        for (let cx = 0; cx < cols; cx++) {
+          let count = 0;
+          for (let y = cy * cell; y < Math.min((cy + 1) * cell, h); y++) {
+            for (let x = cx * cell; x < Math.min((cx + 1) * cell, w); x++) {
+              if (edge[y * w + x]) count++;
+            }
+          }
+          const density =
+            mode === "bright" ? 0.16 :
+            mode === "dark" ? 0.14 :
+            mode === "contrast" ? 0.075 :
+            0.045;
+          const threshold = Math.max(3, Math.round(cell * cell * density));
+          if (count > threshold) active[cy * cols + cx] = 1;
+        }
+      }
+
+      const stack = [];
+      for (let cy = 0; cy < rows; cy++) {
+        for (let cx = 0; cx < cols; cx++) {
+          const start = cy * cols + cx;
+          if (!active[start] || visited[start]) continue;
+
+          let minX = cx, maxX = cx, minY = cy, maxY = cy, area = 0;
+          visited[start] = 1;
+          stack.push([cx, cy]);
+
+          while (stack.length) {
+            const [x, y] = stack.pop();
+            area++;
+            minX = Math.min(minX, x);
+            maxX = Math.max(maxX, x);
+            minY = Math.min(minY, y);
+            maxY = Math.max(maxY, y);
+
+            const neighbours = [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]];
+            for (const [nx, ny] of neighbours) {
+              if (nx < 0 || ny < 0 || nx >= cols || ny >= rows) continue;
+              const idx = ny * cols + nx;
+              if (active[idx] && !visited[idx]) {
+                visited[idx] = 1;
+                stack.push([nx, ny]);
+              }
+            }
+          }
+
+          const bw = (maxX - minX + 1) * cell;
+          const bh = (maxY - minY + 1) * cell;
+          const minBox =
+            mode === "bright" || mode === "dark"
+              ? Math.max(16, pixelSize * 7)
+              : Math.max(10, pixelSize * 5);
+          if (area >= 1 && bw > minBox && bh > minBox) {
+            boxes.push({
+              x: minX * cell,
+              y: minY * cell,
+              w: bw,
+              h: bh,
+              score: Math.min(99, Math.round(42 + area * 1.7))
+            });
+          }
+        }
+      }
+
+      return boxes
+        .sort((a, b) => (b.w * b.h) - (a.w * a.h))
+        .slice(0, 80);
+    }
+
+    function applyObjectDensity(boxes) {
+      const density = Number(objectDensityEl.value) || 0;
+      const baseCount = 40;
+      const targetCount = Math.round(baseCount * density / 100);
+
+      if (targetCount <= 0) return [];
+      return boxes.slice(0, Math.min(targetCount, boxes.length));
+    }
+
+    function hex(n, pad = 2) {
+      return Math.floor(n).toString(16).toUpperCase().padStart(pad, "0");
+    }
+
+    function bin(n, pad = 8) {
+      return Math.floor(n).toString(2).padStart(pad, "0");
+    }
+
+    function canvasFont(sizePx, weight = 500) {
+      const preset = canvasFontEl ? canvasFontEl.value : "pixelify";
+
+      if (preset === "pixelify") {
+        return `${weight} ${sizePx}px 'Pixelify Sans', ui-monospace, monospace`;
+      }
+
+      if (preset === "chunky") {
+        return `700 ${sizePx}px 'Courier New', ui-monospace, monospace`;
+      }
+
+      return `${sizePx}px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace`;
+    }
+
+    function makeTelemetryLine(box, idx) {
+      const now = new Date();
+      const stamp =
+        `${hex(now.getHours())}:${hex(now.getMinutes())}:${hex(now.getSeconds())}.${hex(now.getMilliseconds(), 3)}`;
+
+      const seed = (
+        box.x * 73856093 ^
+        box.y * 19349663 ^
+        box.w * 83492791 ^
+        box.h * 2654435761 ^
+        idx * 1013904223 ^
+        frameTick * 1664525
+      ) >>> 0;
+
+      const mode = Math.abs(seed) % 6;
+      const cx = Math.round(box.x + box.w * 0.5);
+      const cy = Math.round(box.y + box.h * 0.5);
+
+      const lines = [
+        `SIG:${hex(seed & 0xffff, 4)}-${hex((seed >>> 16) & 0xffff, 4)}`,
+        `ADDR:0x${hex(seed, 8)}`,
+        `BIN:${bin(seed & 255)} ${bin((seed >>> 8) & 255)}`,
+        `POS:${hex(cx, 3)},${hex(cy, 3)}  V:${box.score}%`,
+        `T:${stamp}  SYNC:${hex((seed >>> 5) & 255)}`,
+        `HASH:${hex(seed ^ 0xA7C13F, 6)}`
+      ];
+
+      if (mode === 0) return [lines[0], lines[3], lines[4], lines[2]];
+      if (mode === 1) return [lines[1], lines[4], lines[3], lines[5]];
+      if (mode === 2) return [lines[2], lines[3], lines[0], lines[4]];
+      if (mode === 3) return [lines[5], lines[4], lines[1], lines[2]];
+      if (mode === 4) return [lines[0], lines[2], lines[3], lines[5]];
+      return [lines[1], lines[3], lines[4], lines[0]];
+    }
+
+    function refreshTelemetry(boxes) {
+      const noise = noiseEl.value;
+      const interval = noise === "2" ? 8 : noise === "1" ? 22 : 90;
+
+      if (frameTick % interval !== 0 && telemetryCache.length === boxes.length) {
+        return telemetryCache;
+      }
+
+      telemetryCache = boxes.map((box, idx) => makeTelemetryLine(box, idx));
+      return telemetryCache;
+    }
+
+    function linkColor(alpha = 0.8) {
+      const tone = linkToneEl.value;
+      if (tone === "cyan") return `rgba(0, 245, 255, ${alpha})`;
+      if (tone === "acid") return `rgba(160, 255, 32, ${alpha})`;
+      return `rgba(255, 36, 36, ${alpha})`;
+    }
+
+    function makeLinkBursts(boxes, sx, sy, uiScale) {
+      const mode = linksEl.value;
+      if (mode === "0" || boxes.length < 2) return;
+
+      const interval = mode === "1" ? 90 : mode === "2" ? 72 : 60;
+      if (linkBurstTick++ % interval !== 0 && linkBursts.length) return;
+
+      linkBursts = [];
+
+      const centers = boxes.map((b, idx) => ({
+        idx,
+        x: (b.x + b.w * 0.5) * sx,
+        y: (b.y + b.h * 0.5) * sy,
+        w: b.w * sx,
+        h: b.h * sy,
+        score: b.score
+      }));
+
+      const maxLinks = mode === "1" ? 5 : mode === "2" ? 14 : 10;
+
+      for (let i = 0; i < centers.length; i++) {
+        const a = centers[i];
+        const nearest = centers
+          .filter(c => c.idx !== a.idx)
+          .map(c => ({
+            ...c,
+            dist: Math.hypot(c.x - a.x, c.y - a.y)
+          }))
+          .sort((p, q) => p.dist - q.dist)
+          .slice(0, mode === "2" ? 2 : 1);
+
+        for (const b of nearest) {
+          if (linkBursts.length >= maxLinks) break;
+          if (b.dist > overlay.width * 0.62) continue;
+
+          const id = ((a.idx + 1) * 97 + (b.idx + 1) * 193 + frameTick * 17) >>> 0;
+          linkBursts.push({
+            ax: a.x,
+            ay: a.y,
+            bx: b.x,
+            by: b.y,
+            dist: b.dist,
+            score: Math.min(99, Math.round((a.score + b.score) * 0.5)),
+            born: frameTick,
+            ttl: mode === "3" ? 96 : 84,
+            id,
+            kind: mode
+          });
+        }
+        if (linkBursts.length >= maxLinks) break;
+      }
+    }
+
+    function drawFrameLinks(boxes, sx, sy, uiScale, baseLine) {
+      const mode = linksEl.value;
+      if (mode === "0") return;
+
+      makeLinkBursts(boxes, sx, sy, uiScale);
+
+      const alive = [];
+      octx.save();
+      octx.globalCompositeOperation = "source-over";
+      octx.font = canvasFont(Math.max(9, Math.floor(overlay.width / 95)) * uiScale);
+      octx.textBaseline = "top";
+
+      for (const l of linkBursts) {
+        const age = frameTick - l.born;
+        if (age > l.ttl) continue;
+        alive.push(l);
+
+        const life = age / l.ttl;
+        const alpha = life > 0.9 ? Math.max(0, (1 - life) / 0.1) : 1;
+        const progress = Math.min(1, Math.max(0, life * 1.35));
+
+        octx.strokeStyle = linkColor(0.42 * alpha);
+        octx.fillStyle = linkColor(0.9 * alpha);
+        octx.lineWidth = baseLine * 0.85;
+
+        const style = routeStyleEl.value === "hybrid"
+          ? ((l.id + frameTick) % 3 === 0 ? "diagonal" : "manhattan")
+          : routeStyleEl.value;
+
+        let mx = (l.ax + l.bx) * 0.5;
+        let my = (l.ay + l.by) * 0.5;
+        let angle = Math.atan2(l.by - l.ay, l.bx - l.ax);
+        const pivotFirstX = (l.id % 2) === 0;
+        const px = pivotFirstX ? l.bx : l.ax;
+        const py = pivotFirstX ? l.ay : l.by;
+
+        // hard appeared line, no spatial motion
+        octx.beginPath();
+        octx.moveTo(l.ax, l.ay);
+        if (style === "manhattan") {
+          octx.lineTo(px, py);
+          octx.lineTo(l.bx, l.by);
+          mx = px;
+          my = py;
+          angle = 0;
+        } else {
+          octx.lineTo(l.bx, l.by);
+        }
+        octx.stroke();
+
+        // endpoint nodes + pivot node
+        const nodeR = 2.5 * uiScale;
+octx.fillRect(l.bx - nodeR, l.by - nodeR, nodeR * 2, nodeR * 2);
+        if (style === "manhattan") {
+          octx.strokeRect(px - nodeR * 1.8, py - nodeR * 1.8, nodeR * 3.6, nodeR * 3.6);
+        }
+
+        const rel = relationLabel(l.id);
+        const distLabel = maybeGlitchText(`${rel}  D:${Math.round(l.dist).toString().padStart(3, "0")}  ${hex(l.id & 0xffff, 4)}`, 0.16);
+
+        // small label plate
+        const tw = octx.measureText(distLabel).width + 8 * uiScale;
+octx.fillStyle = linkColor(0.92 * alpha);
+        octx.fillText(distLabel, mx + 10 * uiScale, my - 6 * uiScale);
+
+        if (mode === "3" || mode === "2") {
+          // ruler ticks along the link
+          const tickStep = Math.max(18 * uiScale, 28);
+          octx.strokeStyle = linkColor(0.36 * alpha);
+          octx.lineWidth = Math.max(1, baseLine * 0.65);
+
+          function drawTicks(x1, y1, x2, y2) {
+            const len = Math.hypot(x2 - x1, y2 - y1);
+            const a = Math.atan2(y2 - y1, x2 - x1);
+            octx.save();
+            octx.translate(x1, y1);
+            octx.rotate(a);
+            for (let t = tickStep; t < len; t += tickStep) {
+              const tick = (Math.floor(t / tickStep) % 3 === 0 ? 8 : 4) * uiScale;
+              octx.beginPath();
+              octx.moveTo(t, -tick);
+              octx.lineTo(t, tick);
+              octx.stroke();
+            }
+            octx.restore();
+          }
+
+          if (style === "manhattan") {
+            drawTicks(l.ax, l.ay, px, py);
+            drawTicks(px, py, l.bx, l.by);
+          } else {
+            drawTicks(l.ax, l.ay, l.bx, l.by);
+          }
+        }
+
+        if (mode === "3") {
+          // discrete progress bar
+          const barW = 72 * uiScale;
+          const barH = 5 * uiScale;
+          const bx = mx - barW * 0.5;
+          const by = my + 13 * uiScale;
+          const steps = 8;
+          const filled = Math.floor(progress * steps);
+
+          octx.strokeStyle = linkColor(0.55 * alpha);
+          octx.strokeRect(bx, by, barW, barH);
+
+          octx.fillStyle = linkColor(0.82 * alpha);
+          for (let s = 0; s < filled; s++) {
+            const segW = (barW - 3 * uiScale) / steps;
+}
+
+          const pct = `${Math.floor(progress * 100).toString().padStart(2, "0")}%`;
+          octx.fillText(pct, bx + barW + 5 * uiScale, by - 4 * uiScale);
+        }
+      }
+
+      linkBursts = alive;
+      octx.restore();
+    }
+
+    function maybeGlitchText(text, chance = 0.18) {
+      return text;
+    }
+
+    function relationLabel(seed) {
+      const labels = ["SYNC", "HOST", "ECHO", "NULL", "LOCK", "TRACE", "GHOST", "VECTOR", "NOISE", "CARRIER"];
+      return labels[Math.abs(seed) % labels.length];
+    }
+
+
+    function updateHeatZones(boxes, sx, sy, uiScale) {
+      if (cyberFXEl.value === "0") {
+        heatZones = [];
+        return;
+      }
+
+      const interval = cyberFXEl.value === "2" ? 80 : 110;
+      if (frameTick % interval !== 0 && heatZones.length) return;
+
+      heatZones = boxes.slice(0, cyberFXEl.value === "2" ? 12 : 6).map((b, idx) => {
+        const pad = (10 + (idx % 3) * 7) * uiScale;
+        return {
+          x: Math.max(0, b.x * sx - pad),
+          y: Math.max(0, b.y * sy - pad),
+          w: Math.min(overlay.width, b.w * sx + pad * 2),
+          h: Math.min(overlay.height, b.h * sy + pad * 2),
+          born: frameTick,
+          ttl: cyberFXEl.value === "2" ? 110 : 130,
+          seed: idx * 113 + frameTick
+        };
+      });
+    }
+
+    function drawHeatZones(uiScale, baseLine) {
+      if (!heatZones.length) return;
+
+      const alive = [];
+      octx.save();
+      octx.globalCompositeOperation = "source-over";
+      octx.lineWidth = Math.max(1, baseLine * 0.65);
+      octx.font = canvasFont(Math.max(8, Math.floor(overlay.width / 110)) * uiScale);
+
+      for (const z of heatZones) {
+        const age = frameTick - z.born;
+        if (age > z.ttl) continue;
+        alive.push(z);
+
+        const life = age / z.ttl;
+        const alpha = life > 0.78 ? (1 - life) / 0.22 : 0.55;
+        octx.strokeStyle = linkColor(0.18 * alpha);
+        octx.fillStyle = linkColor(0.035 * alpha);
+octx.strokeRect(z.x, z.y, z.w, z.h);
+
+        // Sparse hatch, snapped, no motion.
+        octx.strokeStyle = linkColor(0.12 * alpha);
+        const step = 12 * uiScale;
+        for (let x = z.x; x < z.x + z.w; x += step) {
+          octx.beginPath();
+          octx.moveTo(x, z.y);
+          octx.lineTo(Math.min(z.x + z.w, x + z.h), z.y + Math.min(z.h, z.x + z.w - x));
+          octx.stroke();
+        }
+
+        octx.fillStyle = linkColor(0.62 * alpha);
+        octx.fillText(maybeGlitchText(`FIELD:${hex(z.seed & 0xffff, 4)}  ${Math.round((1-life)*99)}%`, 0.12), z.x + 5 * uiScale, z.y + 5 * uiScale);
+      }
+
+      heatZones = alive;
+      octx.restore();
+    }
+
+
+    function shouldOverloadPause() {
+      if (cyberFXEl.value !== "2") return false;
+      if (frameTick > overloadUntil && frameTick % 180 === 0) {
+        overloadUntil = frameTick + 8 + Math.floor(Math.random() * 8);
+      }
+      return frameTick < overloadUntil;
+    }
+
+    function drawVisionOverlay(edge, boxes, srcW, srcH, pixelSize = 3) {
+      octx.clearRect(0, 0, overlay.width, overlay.height);
+
+      const showObjects = objectsEl.value !== "0";
+      const showTelemetry = telemetryEl.value !== "0";
+      const showLinks = linksEl.value !== "0";
+      if (!showObjects && !showTelemetry && !showLinks) return;
+
+      const sx = overlay.width / srcW;
+      const sy = overlay.height / srcH;
+
+      const uiScale = Math.max(1, pixelSize / 3);
+      const lineScale = Math.max(1, pixelSize / 2.5);
+      const baseLine = Math.max(1, overlay.width / 700) * lineScale;
+      const baseFont = Math.max(10, Math.floor(overlay.width / 70)) * uiScale;
+
+      octx.save();
+      octx.lineWidth = baseLine;
+      octx.font = canvasFont(baseFont);
+      octx.textBaseline = "top";
+
+
+      if (showObjects || showTelemetry) {
+        octx.strokeStyle = "rgba(255, 36, 36, 0.95)";
+        octx.fillStyle = "rgba(255, 36, 36, 0.95)";
+        const telemetry = showTelemetry ? refreshTelemetry(boxes) : [];
+
+        boxes.forEach((b, idx) => {
+          const x = b.x * sx;
+          const y = b.y * sy;
+          const w = b.w * sx;
+          const h = b.h * sy;
+          const corner = Math.min(22 * uiScale, w * 0.18, h * 0.18);
+
+          // corner-only rectangle
+          octx.beginPath();
+          octx.moveTo(x, y + corner); octx.lineTo(x, y); octx.lineTo(x + corner, y);
+          octx.moveTo(x + w - corner, y); octx.lineTo(x + w, y); octx.lineTo(x + w, y + corner);
+          octx.moveTo(x + w, y + h - corner); octx.lineTo(x + w, y + h); octx.lineTo(x + w - corner, y + h);
+          octx.moveTo(x + corner, y + h); octx.lineTo(x, y + h); octx.lineTo(x, y + h - corner);
+          octx.stroke();
+
+          if (objectsEl.value === "2") {
+            const label = `OBJ_${String(idx + 1).padStart(2, "0")}  ${b.score}%`;
+            const tw = octx.measureText(label).width + 10 * uiScale;
+            const labelH = 16 * uiScale;
+            const labelY = Math.max(0, y - labelH - 2 * uiScale);
+
+            octx.fillStyle = "rgba(255, 36, 36, 0.92)";
+            octx.fillRect(x, labelY, tw, labelH);
+            octx.fillStyle = "#050505";
+            octx.save(); octx.font = canvasFont(Math.max(8, Math.floor(overlay.width / 120)) * uiScale); octx.fillText(label, x + 5 * uiScale, labelY + 2 * uiScale); octx.restore();
+            octx.fillStyle = "rgba(255, 36, 36, 0.95)";
+
+            // center crosshair
+            octx.beginPath();
+            const cross = 8 * uiScale;
+            octx.moveTo(x + w / 2 - cross, y + h / 2);
+            octx.lineTo(x + w / 2 + cross, y + h / 2);
+            octx.moveTo(x + w / 2, y + h / 2 - cross);
+            octx.lineTo(x + w / 2, y + h / 2 + cross);
+            octx.stroke();
+          }
+
+          if (showTelemetry && telemetry[idx]) {
+            const heavy = telemetryEl.value === "2";
+            const lines = heavy ? telemetry[idx] : telemetry[idx].slice(0, 1);
+            const dataWidth = 118 * uiScale;
+            const tx = x + w + 8 * uiScale < overlay.width - dataWidth ? x + w + 8 * uiScale : Math.max(4, x - dataWidth);
+            const ty = Math.max(4, y + 4 * uiScale);
+            const lineH = Math.max(11, Math.floor(overlay.width / 90)) * uiScale;
+
+            octx.save();
+            octx.globalAlpha = 0.92;
+            octx.font = canvasFont(Math.max(9, Math.floor(overlay.width / 92)) * uiScale);
+
+            lines.forEach((line, li) => {
+              const yLine = ty + li * lineH;
+              const text = line;
+
+              const tw = octx.measureText(text).width + 8 * uiScale;
+octx.fillStyle = "rgba(255, 36, 36, 0.96)";
+              octx.fillText(text, tx, yLine);
+            });
+
+            // small connector line from box to data block
+            octx.strokeStyle = "rgba(255, 36, 36, 0.78)";
+            octx.beginPath();
+            octx.moveTo(x + w, y + 12);
+            octx.lineTo(tx - 5 * uiScale, ty + 5 * uiScale);
+            octx.stroke();
+            octx.restore();
+          }
+        });
+      }
+
+      if (cyberFXEl.value !== "0") {
+        updateHeatZones(boxes, sx, sy, uiScale);
+        drawHeatZones(uiScale, baseLine);
+      }
+
+      if (showLinks) {
+        drawFrameLinks(boxes, sx, sy, uiScale, baseLine);
+      }
+
+      octx.restore();
+    }
+
+    function draw() {
+      if (!running || video.readyState < 2) {
+        requestAnimationFrame(draw);
+        return;
+      }
+
+      const pixelSize = Number(scaleEl.value);
+      const targetW = Math.max(80, Math.floor(canvas.width / pixelSize));
+      const targetH = Math.max(80, Math.floor(canvas.height / pixelSize));
+
+      if (buffer.width !== targetW || buffer.height !== targetH) {
+        buffer.width = targetW;
+        buffer.height = targetH;
+      }
+
+      const vw = video.videoWidth;
+      const vh = video.videoHeight;
+      const canvasRatio = targetW / targetH;
+      const videoRatio = vw / vh;
+
+      let sx = 0, sy = 0, sw = vw, sh = vh;
+      if (videoRatio > canvasRatio) {
+        sw = vh * canvasRatio;
+        sx = (vw - sw) / 2;
+      } else {
+        sh = vw / canvasRatio;
+        sy = (vh - sh) / 2;
+      }
+
+      bctx.drawImage(video, sx, sy, sw, sh, 0, 0, targetW, targetH);
+
+      const img = bctx.getImageData(0, 0, targetW, targetH);
+      const raw = new Uint8ClampedArray(img.data);
+      const data = img.data;
+      const contrast = Number(contrastEl.value);
+      const brightness = Number(brightnessEl.value);
+      const palette = getPalette();
+
+      switch (modeEl.value) {
+        case "floyd":
+          applyFloyd(data, targetW, targetH, contrast, brightness, palette);
+          break;
+        case "bayer2":
+          applyBayer(data, targetW, targetH, bayer2, 2, contrast, brightness, palette);
+          break;
+        case "bayer4":
+          applyBayer(data, targetW, targetH, bayer4, 4, contrast, brightness, palette);
+          break;
+        default:
+          applyThreshold(data, targetW, targetH, contrast, brightness, palette);
+      }
+
+      bctx.putImageData(img, 0, 0);
+
+      ctx.imageSmoothingEnabled = false;
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(buffer, 0, 0, canvas.width, canvas.height);
+
+      frameTick++;
+
+      if (objectsEl.value !== "0" || telemetryEl.value !== "0" || linksEl.value !== "0" || cyberFXEl.value !== "0") {
+        const detectionMode = "contrast";
+        const edge = makeDetectionMap(raw, targetW, targetH, detectionMode, contrast, brightness);
+        const boxes = applyObjectDensity(findEdgeBoxes(edge, targetW, targetH, pixelSize, detectionMode));
+        if (shouldOverloadPause()) {
+          octx.clearRect(0, 0, overlay.width, overlay.height);
+        } else {
+          drawVisionOverlay(edge, boxes, targetW, targetH, pixelSize);
+        }
+      } else {
+        octx.clearRect(0, 0, overlay.width, overlay.height);
+      }
+
+      updateHueFilter();
+
+      statusEl.textContent = `${modeEl.options[modeEl.selectedIndex].text} · ${targetW}×${targetH}`;
+      requestAnimationFrame(draw);
+    }
+
+    function showError(message) {
+      statusEl.textContent = message;
+      alert(message);
+    }
+
+    async function startCamera() {
+      try {
+        if (document.fonts && document.fonts.ready) {
+          await document.fonts.ready;
+        }
+
+        statusEl.textContent = "checking camera access…";
+
+        if (!window.isSecureContext) {
+          showError(
+            "Camera cannot start here. iPhone requires HTTPS or localhost. " +
+            "Do not open this as a downloaded file. Upload it to GitHub Pages, Netlify, Vercel, or run it from a local server."
+          );
+          return;
+        }
+
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          showError(
+            "Camera API is not available in this browser. Try Safari or Chrome on iOS, opened through HTTPS."
+          );
+          return;
+        }
+
+        if (stream) {
+          stream.getTracks().forEach(track => track.stop());
+        }
+
+        statusEl.textContent = "requesting camera permission…";
+
+        const constraints = {
+          audio: false,
+          video: {
+            facingMode: cameraEl.value,
+            width: { ideal: 1280 },
+            height: { ideal: 720 }
+          }
+        };
+
+        stream = await navigator.mediaDevices.getUserMedia(constraints);
+
+        video.srcObject = stream;
+        video.setAttribute("playsinline", "");
+        video.setAttribute("muted", "");
+        await video.play();
+
+        running = true;
+        startBtn.textContent = "Restart camera";
+        statusEl.textContent = "camera online";
+        requestAnimationFrame(draw);
+      } catch (err) {
+        let message = "Camera error: " + (err.name || "UnknownError");
+
+        if (err.name === "NotAllowedError") {
+          message += ". Permission was denied. Check iPhone Settings → Safari → Camera, or reload and allow camera access.";
+        } else if (err.name === "NotFoundError") {
+          message += ". No camera found.";
+        } else if (err.name === "NotReadableError") {
+          message += ". Camera is already used by another app or tab.";
+        } else if (err.message) {
+          message += ". " + err.message;
+        }
+
+        showError(message);
+      }
+    }
+
+    startBtn.addEventListener("click", startCamera);
+    cameraEl.addEventListener("change", startCamera);
+
+    function setHudCollapsed(collapsed) {
+      hudEl.classList.toggle("collapsed", collapsed);
+      hudToggleBtn.setAttribute("aria-expanded", String(!collapsed));
+    }
+
+    collapseHudBtn.addEventListener("click", () => setHudCollapsed(true));
+    hudToggleBtn.addEventListener("click", () => setHudCollapsed(false));
+linksEl.addEventListener("change", () => {
+      linkBursts = [];
+      linkBurstTick = 0;
+    });
+
+    linkToneEl.addEventListener("change", () => {
+      linkBursts = [];
+      linkBurstTick = 0;
+    });
+
+    routeStyleEl.addEventListener("change", () => {
+      linkBursts = [];
+      linkBurstTick = 0;
+    });
+
+    cyberFXEl.addEventListener("change", () => {
+      heatZones = [];
+      overloadUntil = 0;
+    });
+
+    hueShiftEl.addEventListener("input", updateHueFilter);
+    canvasFontEl.addEventListener("change", () => {
+      linkBursts = [];
+      linkBurstTick = 0;
+      heatZones = [];
+    });
+
+    objectDensityEl.addEventListener("input", () => {
+      linkBursts = [];
+      linkBurstTick = 0;
+      heatZones = [];
+    });
+
+
+    window.addEventListener("resize", resize);
+
+    resize();
+
+    if (!window.isSecureContext) {
+      statusEl.textContent = "needs HTTPS / localhost";
+    } else if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      statusEl.textContent = "getUserMedia not supported";
+      startBtn.disabled = true;
+    }
+  </script>
+</body>
+</html>
